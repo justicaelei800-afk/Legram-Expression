@@ -9,7 +9,7 @@ Aplicação web experimental de animação facial com processamento local no nav
 - Rastreamento contínuo de pontos faciais.
 - Calibração por alinhamento dos olhos.
 - Deformação temporária da malha facial da fotografia com triangulação Delaunay e Canvas 2D.
-- Medidor de actividade vocal através da Web Audio API.
+- Medidor de actividade vocal e reforço simples da abertura da boca através da Web Audio API.
 - Controlos para iniciar, calibrar e parar.
 
 ## Publicação
