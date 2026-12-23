@@ -58,6 +58,9 @@ function drawWarp(live){
   if(!neutral||!live||live.length<468)return;
   const liveFrame=eyeFrame(live),photoFrame=eyeFrame(sourcePoints.map(p=>({x:p.x,y:p.y})));
   const ratio=photoFrame.len/liveFrame.len;
+  let movement=0,movingPoints=0;
+  for(let i=0;i<live.length;i++){if(faceOval.has(i))continue;const now=localPoint(live[i],liveFrame),rest=neutral.local[i];movement+=Math.hypot(now.x-rest.x,now.y-rest.y);movingPoints++;}
+  $("voice-meter").style.width=(clamp((movement/Math.max(1,movingPoints))*ratio/7,0,1)*100)+"%";
   const targets=sourcePoints.map((src,i)=>{
     const now=localPoint(live[i],liveFrame),rest=neutral.local[i];
     let dx=(now.x-rest.x)*ratio,dy=(now.y-rest.y)*ratio;
