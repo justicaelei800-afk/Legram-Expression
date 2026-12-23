@@ -62,17 +62,40 @@ function drawTriangle(src,dst){
  ctx.save();ctx.beginPath();ctx.moveTo(d0.x,d0.y);ctx.lineTo(d1.x,d1.y);ctx.lineTo(d2.x,d2.y);ctx.closePath();ctx.clip();
  ctx.setTransform(a,c,b,d,e,f);ctx.drawImage(baseCanvas,0,0);ctx.restore();
 }
+function affineFromThree(src,dst){
+ const [p0,p1,p2]=src,[q0,q1,q2]=dst;
+ const den=p0.x*(p1.y-p2.y)+p1.x*(p2.y-p0.y)+p2.x*(p0.y-p1.y);
+ if(Math.abs(den)<.001)return null;
+ const solve=(v0,v1,v2)=>{
+  const a=(v0*(p1.y-p2.y)+v1*(p2.y-p0.y)+v2*(p0.y-p1.y))/den;
+  const b=(v0*(p2.x-p1.x)+v1*(p0.x-p2.x)+v2*(p1.x-p0.x))/den;
+  const c=(v0*(p1.x*p2.y-p2.x*p1.y)+v1*(p2.x*p0.y-p0.x*p2.y)+v2*(p0.x*p1.y-p1.x*p0.y))/den;
+  return [a,b,c];
+ };
+ const x=solve(q0.x,q1.x,q2.x),y=solve(q0.y,q1.y,q2.y);
+ return [x[0],y[0],x[1],y[1],x[2],y[2]];
+}
+function eyeCenter(points,a,b){return {x:(points[a].x+points[b].x)/2,y:(points[a].y+points[b].y)/2};}
 function renderFace(live){
  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(baseCanvas,0,0);
  if(!live||!photoPoints||!photoBounds)return;
  const liveBounds=boundsOf(live);
  if(liveBounds.w<.04||liveBounds.h<.04)return;
  const sx=photoBounds.w/liveBounds.w,sy=photoBounds.h/liveBounds.h;
- // The face follows camera translation, scale and expression while staying anchored to the original photo.
- const dst=live.map(p=>({
-  x:photoBounds.cx+(p.x-liveBounds.cx)*sx,
-  y:photoBounds.cy+(p.y-liveBounds.cy)*sy
- }));
+ const dst=live.map(p=>({x:photoBounds.cx+(p.x-liveBounds.cx)*sx,y:photoBounds.cy+(p.y-liveBounds.cy)*sy}));
+ // First map the complete face patch. This fills the eye and mouth openings in MediaPipe's
+ // tessellation, preventing fragments of the camera face from showing through.
+ const outline=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+ const srcAnchors=[eyeCenter(photoPoints,33,133),eyeCenter(photoPoints,362,263),photoPoints[152]];
+ const dstAnchors=[eyeCenter(dst,33,133),eyeCenter(dst,362,263),dst[152]];
+ const matrix=affineFromThree(srcAnchors,dstAnchors);
+ if(matrix){
+  ctx.save();ctx.beginPath();
+  outline.forEach((idx,n)=>{const p=dst[idx];if(n===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
+  ctx.closePath();ctx.clip();
+  ctx.setTransform(...matrix);ctx.drawImage(baseCanvas,0,0);ctx.restore();
+ }
+ // Fine mesh deformation follows the live expression and head movement.
  for(const tri of triangles){
   const src=tri.map(i=>photoPoints[i]),target=tri.map(i=>dst[i]);
   if(src.every(Boolean)&&target.every(Boolean))drawTriangle(src,target);
