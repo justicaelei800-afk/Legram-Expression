@@ -51,18 +51,22 @@ async function connectMicrophone(){
 }
 function readVoice(){
   if(!analyser)return 0;
-  const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
-  let sum=0;for(const n of data){const v=(n-128)/128;sum+=v*v;}
+  const data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data);
+  let sum=0;for(const v of data)sum+=v*v;
   const rms=Math.sqrt(sum/data.length);
-  return clamp((rms-.009)/.065,0,1);
+  // Sensitive enough for a phone microphone at normal speaking distance.
+  return clamp((rms-.0025)/.028,0,1);
 }
 function drawTalkingMouth(amount){
   restorePhoto();if(meter)meter.style.width=(amount*100)+"%";
-  if(!mouth||amount<.045)return;
-  const w=mouth.width*.66,h=mouth.width*(.025+.34*amount);
-  ctx.save();ctx.translate(mouth.cx,mouth.cy+mouth.width*.025*amount);ctx.rotate(mouth.tilt);
-  const g=ctx.createLinearGradient(0,-h/2,0,h/2);g.addColorStop(0,"#26090d");g.addColorStop(.5,"#090609");g.addColorStop(1,"#42151b");
-  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2);ctx.fill();ctx.restore();
+  if(!mouth||amount<.025)return;
+  // Exaggerated opening makes it visibly react even on a small phone screen.
+  const w=mouth.width*.82,h=mouth.width*(.035+.58*amount);
+  ctx.save();ctx.translate(mouth.cx,mouth.cy+mouth.width*.035*amount);ctx.rotate(mouth.tilt);
+  const g=ctx.createLinearGradient(0,-h/2,0,h/2);g.addColorStop(0,"#180408");g.addColorStop(.45,"#020103");g.addColorStop(1,"#5a1824");
+  ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle="rgba(255,190,195,.75)";ctx.lineWidth=Math.max(1,mouth.width*.025);ctx.beginPath();ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2);ctx.stroke();
+  ctx.restore();
 }
 function loop(){if(!running)return;const raw=readVoice();level+=(raw-level)*(raw>level?.55:.22);drawTalkingMouth(level);raf=requestAnimationFrame(loop);}
 function stop(){
