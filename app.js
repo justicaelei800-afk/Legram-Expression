@@ -88,19 +88,24 @@ function renderFace(live){
  if(liveBounds.w<.04||liveBounds.h<.04)return;
  const sx=photoBounds.w/liveBounds.w,sy=photoBounds.h/liveBounds.h;
  const dst=live.map(p=>({x:photoBounds.cx+(p.x-liveBounds.cx)*sx,y:photoBounds.cy+(p.y-liveBounds.cy)*sy}));
- // First map the complete face patch. This fills the eye and mouth openings in MediaPipe's
- // tessellation, preventing fragments of the camera face from showing through.
  const outline=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
- const srcAnchors=[eyeCenter(photoPoints,33,133),eyeCenter(photoPoints,362,263),photoPoints[152]];
- const dstAnchors=[eyeCenter(dst,33,133),eyeCenter(dst,362,263),dst[152]];
- const matrix=affineFromThree(srcAnchors,dstAnchors);
+ // Hide the untouched face underneath before moving the tracked facial surface.
+ // Without this cleanup the original and transferred face are both visible (the double-face defect).
+ const blurred=document.createElement("canvas");blurred.width=baseCanvas.width;blurred.height=baseCanvas.height;
+ const bc=blurred.getContext("2d");bc.filter="blur(15px)";bc.drawImage(baseCanvas,0,0);bc.filter="none";
+ ctx.save();ctx.beginPath();
+ outline.forEach((idx,n)=>{const p=photoPoints[idx];if(n===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
+ ctx.closePath();ctx.clip();ctx.drawImage(blurred,0,0);ctx.restore();
+ const matrix=affineFromThree(
+  [eyeCenter(photoPoints,33,133),eyeCenter(photoPoints,362,263),photoPoints[152]],
+  [eyeCenter(dst,33,133),eyeCenter(dst,362,263),dst[152]]
+ );
+ // Warp the entire face patch first, then refine it with the dense facial mesh.
  if(matrix){
   ctx.save();ctx.beginPath();
   outline.forEach((idx,n)=>{const p=dst[idx];if(n===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
-  ctx.closePath();ctx.clip();
-  ctx.setTransform(...matrix);ctx.drawImage(baseCanvas,0,0);ctx.restore();
+  ctx.closePath();ctx.clip();ctx.setTransform(...matrix);ctx.drawImage(baseCanvas,0,0);ctx.restore();
  }
- // Fine mesh deformation follows the live expression and head movement.
  for(const tri of triangles){
   const src=tri.map(i=>photoPoints[i]),target=tri.map(i=>dst[i]);
   if(src.every(Boolean)&&target.every(Boolean))drawTriangle(src,target);
