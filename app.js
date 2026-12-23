@@ -27,17 +27,30 @@ async function detectFace(img){
  }finally{detector.close()}
 }
 input.addEventListener("change",()=>{
- const file=input.files?.[0];if(!file)return;
+ const file=input.files?.[0];
+ if(!file)return;
  if(!file.type.startsWith("image/")){say("Escolhe um ficheiro de imagem.");return}
  if(photoUrl)URL.revokeObjectURL(photoUrl);
- photoUrl=URL.createObjectURL(file);say("A carregar a fotografia…");
+ photoUrl=URL.createObjectURL(file);
+ say("A abrir a fotografia…");
  const img=new Image();
  img.onload=async()=>{
-  photo=img;canvasFit(img);mouth=null;mic.disabled=true;save.disabled=true;
-  try{say("A localizar os lábios…");await detectFace(img);placeholder.hidden=true;mic.disabled=false;save.disabled=false;say("Fotografia pronta. Ativa o microfone e fala.");}
-  catch(e){say(e.message||"Não foi possível reconhecer o rosto.");}
+  photo=img;
+  canvasFit(img);
+  mouth=null;
+  mic.disabled=true;
+  save.disabled=false;
+  placeholder.hidden=true;
+  say("Fotografia carregada. A analisar o rosto…");
+  try{
+   await detectFace(img);
+   mic.disabled=false;
+   say("Fotografia pronta. Ativa o microfone e fala.");
+  }catch(e){
+   say((e.message||"Não foi possível reconhecer o rosto.")+" A fotografia continua carregada; tenta outra imagem com o rosto de frente.");
+  }
  };
- img.onerror=()=>say("Não foi possível abrir a fotografia.");
+ img.onerror=()=>{placeholder.hidden=false;say("Não foi possível abrir esta fotografia. Escolhe outra imagem.")};
  img.src=photoUrl;
 });
 function draw(amount){
