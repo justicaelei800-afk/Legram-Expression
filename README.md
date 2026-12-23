@@ -1,21 +1,24 @@
 # Legram Expression
 
-Aplicação web experimental para acompanhar rosto e voz em tempo real, com processamento no navegador.
+Aplicação web experimental de animação facial com processamento local no navegador.
 
-## Tecnologias
-- MediaPipe Face Landmarker para landmarks, blendshapes e matriz facial.
-- getUserMedia para câmara frontal e microfone.
-- Web Audio API para medir actividade vocal.
-- Canvas 2D para pré-visualização local.
-- HTML, CSS e JavaScript sem servidor de inferência.
+## Funcionalidades implementadas
+- Carregamento local de fotografia.
+- Detecção do rosto da fotografia com MediaPipe Face Landmarker.
+- Câmara frontal e microfone através de getUserMedia.
+- Rastreamento contínuo de pontos faciais.
+- Calibração por alinhamento dos olhos.
+- Deformação temporária da malha facial da fotografia com triangulação Delaunay e Canvas 2D.
+- Medidor de actividade vocal através da Web Audio API.
+- Controlos para iniciar, calibrar e parar.
 
-## Executar
-Publica estes ficheiros num alojamento HTTPS estático (por exemplo GitHub Pages). Abre a página no Chrome Android, escolhe uma fotografia e autoriza câmara e microfone.
+## Publicação
+O workflow de GitHub Actions publica automaticamente o site no GitHub Pages após alterações na branch main, desde que GitHub Pages esteja configurado para usar GitHub Actions nas definições do repositório.
 
 ## Privacidade
-A aplicação não envia a fotografia nem o áudio para um backend. O modelo do MediaPipe é descarregado do CDN para o navegador; a análise ocorre no dispositivo.
+A fotografia original permanece no dispositivo. A fotografia e o áudio não são enviados para um servidor. O modelo MediaPipe e as bibliotecas públicas são descarregados para o navegador; o processamento é local.
 
-## Limitação importante desta versão
-Esta é a primeira base funcional de câmara/microfone e detecção facial. O medidor de voz indica actividade vocal e o MediaPipe detecta o rosto, mas **a fotografia ainda não é deformada para copiar a boca, olhos, sobrancelhas ou cabeça**. A animação realista exige construir e calibrar uma malha facial 2D/3D e transferir os pontos/blendshapes para essa malha. O indicador de voz não é sincronização fonema a fonema.
+## Limitações honestas
+Esta é uma implementação experimental de deformação facial por malha 2D. O mapeamento é aproximado e depende da semelhança de pose, orientação, iluminação e proporções entre a fotografia e a pessoa diante da câmara. A actividade do microfone é medida, mas não existe sincronização fonema-a-fonema; a boca acompanha principalmente os movimentos captados pela câmara. O sistema não cria uma cabeça 3D real nem garante animação fotorrealista em todas as fotografias.
 
-O processamento depende do desempenho e da compatibilidade do Android/navegador.
+O desempenho depende do telemóvel, navegador, GPU e memória disponíveis. Recomenda-se uma fotografia frontal, nítida, com o rosto inteiro e boa iluminação.
