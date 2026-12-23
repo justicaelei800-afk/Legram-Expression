@@ -11,8 +11,13 @@ function setCanvasSize(){
  canvas.width=Math.max(1,Math.round(maxW*scale));canvas.height=Math.max(1,Math.round(maxH*scale));
 }
 function boundsOf(points){
- let minX=1,minY=1,maxX=0,maxY=0;
- for(const p of points){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const p of points){
+  if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+  minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);
+  maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);
+ }
+ if(!Number.isFinite(minX))return {minX:0,minY:0,maxX:0,maxY:0,cx:0,cy:0,w:0,h:0};
  return {minX,minY,maxX,maxY,cx:(minX+maxX)/2,cy:(minY+maxY)/2,w:maxX-minX,h:maxY-minY};
 }
 function makeTriangles(connections,count){
