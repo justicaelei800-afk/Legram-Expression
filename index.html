@@ -1,1 +1,28 @@
-<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090b12"><title>Legram Expression</title><link rel="stylesheet" href="styles.css"></head><body><main class="app"><header><div class="brand-mark">L</div><div><h1>Legram Expression</h1><p>A tua voz movimenta os lábios da fotografia</p></div></header><section class="intro"><h2>Faz a fotografia falar</h2><p>Escolhe uma fotografia e ativa o microfone. A abertura dos lábios acompanha a intensidade da tua voz.</p></section><section class="workspace"><div class="stage-wrap"><canvas id="stage"></canvas><div id="placeholder" class="placeholder"><b>Escolhe uma fotografia</b><span>Rosto de frente, com os lábios visíveis.</span></div></div><aside class="controls"><label class="file-button" for="photo">① Escolher fotografia</label><input id="photo" type="file" accept="image/*"><button id="mic" class="primary" disabled>② Ativar microfone</button><button id="stop" class="secondary" disabled>Parar</button><div id="status" class="status">Primeiro escolhe uma fotografia.</div><div class="meter-label">Volume da voz<div class="track"><i id="meter"></i></div></div><button id="save" class="secondary" disabled>Guardar imagem</button><p class="hint">A fotografia e o áudio são processados localmente no navegador.</p></aside></section><footer>Legram Expression · Animação labial por áudio</footer></main><script type="module" src="app.js"></script></body></html>
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090b12">
+<meta name="description" content="Legram Expression — sincronização labial de vídeos com o teu próprio áudio.">
+<title>Legram Expression — Video Lip Sync</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="app">
+<header><div class="brand-mark">L</div><div><h1>Legram Expression</h1><p>Video Lip Sync · A tua voz, o teu vídeo</p></div></header>
+<section class="intro">
+<span class="eyebrow">SINCRONIZAÇÃO LABIAL COM IA</span>
+<h2>Faz o teu vídeo falar.</h2>
+<p>Envia um vídeo com um rosto visível e um áudio com a tua voz. A IA sincroniza os movimentos dos lábios com o áudio e prepara um novo vídeo.</p>
+</section>
+<section class="notice"><strong>Como utilizar</strong><ol><li>Abre o gerador de IA abaixo.</li><li>Carrega o vídeo original.</li><li>Grava ou carrega o áudio com a tua voz.</li><li>Carrega em Generate e aguarda o resultado.</li><li>Pré-visualiza e guarda o vídeo gerado.</li></ol></section>
+<section class="generator">
+<div class="generator-head"><div><span class="eyebrow">MOTOR DE IA</span><h2>Gerador de vídeo</h2></div><a class="open-link" href="https://huggingface.co/spaces/3justica4lei/legram-expression-ai" target="_blank" rel="noopener">Abrir em ecrã completo ↗</a></div>
+<div class="space-frame"><iframe title="Legram Expression AI video lip sync generator" src="https://3justica4lei-legram-expression-ai.hf.space/?__theme=dark" allow="camera; microphone; clipboard-read; clipboard-write" allowfullscreen loading="lazy"></iframe></div>
+<p class="small-note">O processamento de vídeo é feito pelo Space de IA. A disponibilidade depende do estado e dos recursos do serviço Hugging Face; se o gerador não carregar aqui, utiliza “Abrir em ecrã completo”.</p>
+</section>
+<footer><span>Legram Expression</span><span>Usa apenas vídeos e vozes que tens autorização para utilizar.</span></footer>
+</main>
+</body>
+</html>
