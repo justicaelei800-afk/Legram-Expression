@@ -1,132 +1,105 @@
 import {FaceLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-import Delaunator from "https://cdn.jsdelivr.net/npm/delaunator@5.0.1/+esm";
 
 const $=id=>document.getElementById(id);
-const input=$("photo"),canvas=$("stage"),ctx=canvas.getContext("2d",{alpha:false}),video=$("camera"),status=$("status"),placeholder=$("placeholder"),start=$("start-camera");
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const say=s=>status.textContent=s;
-let image=null,stream=null,model=null,raf=0,running=false,lastTime=-1,base=null,sourcePoints=[],triangles=[],neutral=null,smoothed=null,faceOval=new Set(),busy=false,lastDetect=0,frameCount=0,lastFpsAt=0,fps=0;
+const input=$("photo"),canvas=$("stage"),ctx=canvas.getContext("2d"),status=$("status"),placeholder=$("placeholder"),start=$("start-camera");
+let image=null,model=null,stream=null,audioContext=null,analyser=null,micSource=null,raf=0,running=false,base=null,mouth=null,level=0;
 
-const OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-faceOval=new Set(OVAL);
+const say=s=>status.textContent=s;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 function drawBase(){
-  const w=canvas.clientWidth||360,h=canvas.clientHeight||480,d=Math.min(window.devicePixelRatio||1,1.25);
+  const w=canvas.clientWidth||360,h=canvas.clientHeight||480,d=Math.min(devicePixelRatio||1,1.25);
   canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
-  const scale=Math.min(canvas.width/image.width,canvas.height/image.height),dw=image.width*scale,dh=image.height*scale,x=(canvas.width-dw)/2,y=(canvas.height-dh)/2;
+  const scale=Math.min(canvas.width/image.width,canvas.height/image.height);
+  const dw=image.width*scale,dh=image.height*scale,x=(canvas.width-dw)/2,y=(canvas.height-dh)/2;
   base=document.createElement("canvas");base.width=canvas.width;base.height=canvas.height;
   const b=base.getContext("2d");b.fillStyle="#11131c";b.fillRect(0,0,base.width,base.height);b.drawImage(image,x,y,dw,dh);
-  ctx.drawImage(base,0,0);return {x,y,dw,dh,scale};
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0);
+  return {x,y,scale};
 }
-async function createLandmarker(){
-  say("A carregar o motor de expressões faciais…");
+
+async function locateMouth(){
+  say("A localizar a boca na fotografia…");
   const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-  const common={runningMode:"IMAGE",numFaces:1,outputFaceBlendshapes:false};
-  try{return await FaceLandmarker.createFromOptions(vision,{...common,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",delegate:"GPU"}})}
-  catch(gpuError){
-    say("A preparar modo compatível com este telemóvel…");
-    return await FaceLandmarker.createFromOptions(vision,{...common,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",delegate:"CPU"}});
+  model=await FaceLandmarker.createFromOptions(vision,{
+    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",delegate:"GPU"},
+    runningMode:"IMAGE",numFaces:1
+  }).catch(async()=>FaceLandmarker.createFromOptions(vision,{
+    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",delegate:"CPU"},
+    runningMode:"IMAGE",numFaces:1
+  }));
+  const points=model.detect(image).faceLandmarks?.[0];
+  if(!points||points.length<292)throw Error("Não consegui localizar a boca. Escolhe uma fotografia frontal, nítida e com a boca visível.");
+  const rect=drawBase(),point=i=>({x:rect.x+points[i].x*image.width*rect.scale,y:rect.y+points[i].y*image.height*rect.scale});
+  const left=point(61),right=point(291),upper=point(13),lower=point(14);
+  mouth={cx:(left.x+right.x)/2,cy:(upper.y+lower.y)/2,width:Math.hypot(right.x-left.x,right.y-left.y),tilt:Math.atan2(right.y-left.y,right.x-left.x)};
+  if(mouth.width<8)throw Error("A boca ficou demasiado pequena. Escolhe uma fotografia mais aproximada.");
+  model.close();model=null;
+}
+
+async function connectMicrophone(){
+  if(!navigator.mediaDevices?.getUserMedia)throw Error("Abre esta página no Chrome através de HTTPS para usar o microfone.");
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  audioContext=new (window.AudioContext||window.webkitAudioContext)();
+  await audioContext.resume();
+  analyser=audioContext.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.68;
+  micSource=audioContext.createMediaStreamSource(stream);micSource.connect(analyser);
+}
+
+function readVoice(){
+  if(!analyser)return 0;
+  const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
+  let sum=0;for(let i=0;i<data.length;i++){const v=(data[i]-128)/128;sum+=v*v;}
+  const rms=Math.sqrt(sum/data.length);
+  return clamp((rms-.012)/.105,0,1);
+}
+
+function drawTalkingMouth(amount){
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0);
+  if(!mouth||amount<.055)return;
+  const w=mouth.width*.72,h=mouth.width*(.035+.48*amount);
+  ctx.save();ctx.translate(mouth.cx,mouth.cy+mouth.width*.045*amount);ctx.rotate(mouth.tilt);
+  // A small dark opening grows only while the microphone hears the user's voice.
+  const gradient=ctx.createLinearGradient(0,-h/2,0,h/2);
+  gradient.addColorStop(0,"#2a090d");gradient.addColorStop(.55,"#080609");gradient.addColorStop(1,"#351015");
+  ctx.fillStyle=gradient;ctx.beginPath();ctx.ellipse(0,0,w/2,h/2,0,0,Math.PI*2);ctx.fill();
+  if(amount>.35){
+    ctx.fillStyle="rgba(178,55,68,.72)";ctx.beginPath();ctx.ellipse(0,h*.29,w*.27,h*.12,0,0,Math.PI*2);ctx.fill();
   }
+  ctx.restore();
 }
-function eyeFrame(points){
-  const a=points[33],b=points[263],cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
-  return {cx,cy,ux:dx/len,uy:dy/len,vx:-dy/len,vy:dx/len,len};
-}
-function localPoint(p,f){const x=p.x-f.cx,y=p.y-f.cy;return {x:x*f.ux+y*f.uy,y:x*f.vx+y*f.vy};}
-function preparePhotoMesh(){
-  const found=model.detect(image).faceLandmarks?.[0];
-  if(!found||found.length<468)throw Error("Não consegui reconhecer o rosto. Escolhe uma fotografia frontal, nítida e com o rosto visível.");
-  const rect=drawBase();
-  sourcePoints=found.map(p=>({x:rect.x+p.x*image.width*rect.scale,y:rect.y+p.y*image.height*rect.scale}));
-  const flat=[];sourcePoints.forEach(p=>flat.push(p.x,p.y));
-  triangles=Delaunator.from(sourcePoints,p=>p.x,p=>p.y).triangles;
-  if(!triangles||triangles.length<300)throw Error("Não foi possível construir a malha facial desta fotografia.");
-  $("face-meter").style.width="0%";$("voice-meter").style.width="0%";
-}
-function affine(s0,s1,s2,d0,d1,d2){
-  const x0=s0.x,y0=s0.y,x1=s1.x,y1=s1.y,x2=s2.x,y2=s2.y;
-  const den=x0*(y1-y2)+x1*(y2-y0)+x2*(y0-y1);if(Math.abs(den)<.001)return null;
-  const calc=(v0,v1,v2)=>[
-    (v0*(y1-y2)+v1*(y2-y0)+v2*(y0-y1))/den,
-    (v0*(x2-x1)+v1*(x0-x2)+v2*(x1-x0))/den,
-    (v0*(x1*y2-x2*y1)+v1*(x2*y0-x0*y2)+v2*(x0*y1-x1*y0))/den
-  ];
-  const [a,c,e]=calc(d0.x,d1.x,d2.x),[b,d,f]=calc(d0.y,d1.y,d2.y);
-  return {a,b,c,d,e,f};
-}
-function drawWarp(live){
-  if(!neutral||!live||live.length<468)return;
-  const liveFrame=eyeFrame(live),photoFrame=eyeFrame(sourcePoints.map(p=>({x:p.x,y:p.y})));
-  const ratio=photoFrame.len/liveFrame.len;
-  let movement=0,movingPoints=0;
-  for(let i=0;i<live.length;i++){if(faceOval.has(i))continue;const now=localPoint(live[i],liveFrame),rest=neutral.local[i];movement+=Math.hypot(now.x-rest.x,now.y-rest.y);movingPoints++;}
-  $("voice-meter").style.width=(clamp((movement/Math.max(1,movingPoints))*ratio/7,0,1)*100)+"%";
-  const targets=sourcePoints.map((src,i)=>{
-    const now=localPoint(live[i],liveFrame),rest=neutral.local[i];
-    let dx=(now.x-rest.x)*ratio,dy=(now.y-rest.y)*ratio;
-    if(faceOval.has(i)){dx=0;dy=0;}
-    const target={x:src.x+dx*photoFrame.ux+dy*photoFrame.vx,y:src.y+dx*photoFrame.uy+dy*photoFrame.vy};
-    const old=smoothed[i];if(old){old.x+=(target.x-old.x)*.52;old.y+=(target.y-old.y)*.52;return old;}
-    return {x:target.x,y:target.y};
-  });
-  smoothed=targets;
-  ctx.drawImage(base,0,0);
-  for(let k=0;k<triangles.length;k+=3){
-    const ia=triangles[k],ib=triangles[k+1],ic=triangles[k+2],s0=sourcePoints[ia],s1=sourcePoints[ib],s2=sourcePoints[ic],d0=targets[ia],d1=targets[ib],d2=targets[ic];
-    const m=affine(s0,s1,s2,d0,d1,d2);if(!m)continue;
-    ctx.save();ctx.beginPath();ctx.moveTo(d0.x,d0.y);ctx.lineTo(d1.x,d1.y);ctx.lineTo(d2.x,d2.y);ctx.closePath();ctx.clip();
-    ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);
-    const minX=Math.max(0,Math.min(s0.x,s1.x,s2.x)-2),minY=Math.max(0,Math.min(s0.y,s1.y,s2.y)-2);
-    const maxX=Math.min(base.width,Math.max(s0.x,s1.x,s2.x)+2),maxY=Math.min(base.height,Math.max(s0.y,s1.y,s2.y)+2);
-    ctx.drawImage(base,minX,minY,maxX-minX,maxY-minY,minX,minY,maxX-minX,maxY-minY);
-    ctx.restore();
-  }
-}
+
 function loop(){
-  if(!running||busy)return;
+  if(!running)return;
+  const raw=readVoice();
+  level+=(raw-level)*(raw>level?.48:.2);
+  drawTalkingMouth(level);
   raf=requestAnimationFrame(loop);
-  if(video.readyState<2||video.currentTime===lastTime||performance.now()-lastDetect<55)return;
-  lastTime=video.currentTime;lastDetect=performance.now();busy=true;
-  try{
-    const result=model.detectForVideo(video,performance.now()),live=result.faceLandmarks?.[0];
-    if(live){
-      if(!neutral){
-        const f=eyeFrame(live);neutral={local:live.map(p=>localPoint(p,f))};smoothed=sourcePoints.map(p=>({...p}));
-        say("Rosto reconhecido. Agora fala, sorri, pisca e mexe o rosto.");
-      }
-      drawWarp(live);$("face-meter").style.width="100%";
-    }else{
-      $("face-meter").style.width="0%";ctx.drawImage(base,0,0);
-    }
-    frameCount++;const now=performance.now();if(now-lastFpsAt>1000){fps=frameCount;frameCount=0;lastFpsAt=now;}
-  }catch(e){say("Erro no acompanhamento facial: "+e.message);stopCamera();}
-  finally{busy=false;}
 }
-function stopCamera(){
-  running=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-  if(model){model.close();model=null;}
-  start.disabled=!image;start.textContent="② Ligar câmara";
+
+function stop(){
+  running=false;cancelAnimationFrame(raf);
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}
+  analyser=null;micSource=null;level=0;
+  if(base){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(base,0,0);}
+  start.disabled=!image;start.textContent="② Ligar microfone";
 }
-async function startCamera(){
-  if(!image){say("Adiciona primeiro uma fotografia.");return;}
-  if(!navigator.mediaDevices?.getUserMedia){say("Abre o site no Chrome através de HTTPS para usar a câmara.");return;}
-  start.disabled=true;
-  try{
-    say("A pedir autorização para a câmara…");
-    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"user"},width:{ideal:480},height:{ideal:360},frameRate:{ideal:20,max:24}}});
-    video.srcObject=stream;await video.play();
-    model=await createLandmarker();preparePhotoMesh();
-    await model.setOptions({runningMode:"VIDEO"});neutral=null;smoothed=null;lastTime=-1;lastDetect=0;running=true;
-    start.textContent="Câmara ligada";say("A detetar o teu rosto…");loop();
-  }catch(e){
-    stopCamera();say("Não foi possível iniciar: "+(e?.message||"verifica a permissão da câmara e a ligação à internet."));start.disabled=false;
-  }
-}
+
 input.addEventListener("change",()=>{
-  const f=input.files?.[0];if(!f)return;
-  stopCamera();const url=URL.createObjectURL(f),img=new Image();
-  img.onload=()=>{image=img;placeholder.hidden=true;drawBase();start.disabled=false;start.textContent="② Ligar câmara";say("Fotografia carregada. Agora liga a câmara.");URL.revokeObjectURL(url);};
+  const file=input.files?.[0];if(!file)return;
+  stop();const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{image=img;placeholder.hidden=true;mouth=null;drawBase();start.disabled=false;start.textContent="② Ligar microfone";say("Fotografia carregada. Liga o microfone para a fazer falar.");URL.revokeObjectURL(url);};
   img.onerror=()=>{say("Não foi possível abrir esta fotografia.");URL.revokeObjectURL(url);};img.src=url;
 });
-start.addEventListener("click",startCamera);
-window.addEventListener("beforeunload",stopCamera);
+
+start.addEventListener("click",async()=>{
+  if(!image){say("Adiciona primeiro uma fotografia.");return;}
+  start.disabled=true;
+  try{
+    if(!mouth)await locateMouth();
+    say("A pedir acesso ao microfone…");await connectMicrophone();
+    running=true;start.textContent="Microfone ligado";say("Está pronto. Fala perto do telemóvel: a boca da fotografia abre com a tua voz e fecha quando paras.");loop();
+  }catch(e){stop();say("Não foi possível iniciar: "+(e?.message||"verifica a permissão do microfone e a ligação à internet."));}
+});
+window.addEventListener("beforeunload",stop);
