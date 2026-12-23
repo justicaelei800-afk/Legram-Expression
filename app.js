@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const canvas=$("stage"),ctx=canvas.getContext("2d",{alpha:false}),input=$("photo"),video=$("camera");
 const choose=$("choose-photo"),start=$("start-camera"),stopBtn=$("stop-camera"),status=$("status"),placeholder=$("placeholder"),badge=$("live-badge");
 const saveBtn=$("save-image"),recordBtn=$("record"),quality=$("quality");
-let photo=null,photoURL=null,photoPoints=null,photoBounds=null,baseCanvas=null,landmarker=null,stream=null,raf=0,lastTime=-1,recording=null,recordChunks=[],isRunning=false,triangles=[];
+let photo=null,photoURL=null,photoPoints=null,photoBounds=null,baseCanvas=null,landmarker=null,stream=null,raf=0,lastTime=-1,recording=null,recordChunks=[],isRunning=false,triangles=[],neutralPose=null;
 const say=s=>status.textContent=s;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function setCanvasSize(){
@@ -81,40 +81,39 @@ function affineFromThree(src,dst){
  return [x[0],y[0],x[1],y[1],x[2],y[2]];
 }
 function eyeCenter(points,a,b){return {x:(points[a].x+points[b].x)/2,y:(points[a].y+points[b].y)/2};}
+let neutralPose=null;
 function renderFace(live){
- ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(baseCanvas,0,0);
- if(!live||!photoPoints||!photoBounds)return;
- const liveBounds=boundsOf(live);
- if(liveBounds.w<.04||liveBounds.h<.04)return;
- const sx=photoBounds.w/liveBounds.w,sy=photoBounds.h/liveBounds.h;
- const dst=live.map(p=>({x:photoBounds.cx+(p.x-liveBounds.cx)*sx,y:photoBounds.cy+(p.y-liveBounds.cy)*sy}));
- const outline=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
- // Hide the untouched face underneath before moving the tracked facial surface.
- // Without this cleanup the original and transferred face are both visible (the double-face defect).
- const blurred=document.createElement("canvas");blurred.width=baseCanvas.width;blurred.height=baseCanvas.height;
- const bc=blurred.getContext("2d");bc.filter="blur(15px)";bc.drawImage(baseCanvas,0,0);bc.filter="none";
- ctx.save();ctx.beginPath();
- outline.forEach((idx,n)=>{const p=photoPoints[idx];if(n===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
- ctx.closePath();ctx.clip();ctx.drawImage(blurred,0,0);ctx.restore();
- const matrix=affineFromThree(
-  [eyeCenter(photoPoints,33,133),eyeCenter(photoPoints,362,263),photoPoints[152]],
-  [eyeCenter(dst,33,133),eyeCenter(dst,362,263),dst[152]]
- );
- // Warp the entire face patch first, then refine it with the dense facial mesh.
- if(matrix){
-  ctx.save();ctx.beginPath();
-  outline.forEach((idx,n)=>{const p=dst[idx];if(n===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
-  ctx.closePath();ctx.clip();ctx.setTransform(...matrix);ctx.drawImage(baseCanvas,0,0);ctx.restore();
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.fillStyle="#11131c";ctx.fillRect(0,0,canvas.width,canvas.height);
+ if(!baseCanvas)return;
+ if(!live||!photoPoints||!photoBounds||live.length<264){
+  ctx.drawImage(baseCanvas,0,0);return;
  }
- for(const tri of triangles){
-  const src=tri.map(i=>photoPoints[i]),target=tri.map(i=>dst[i]);
-  if(src.every(Boolean)&&target.every(Boolean))drawTriangle(src,target);
+ const b=boundsOf(live);
+ if(b.w<.04||b.h<.04){ctx.drawImage(baseCanvas,0,0);return;}
+ const left=live[33],right=live[263];
+ const angle=Math.atan2(right.y-left.y,right.x-left.x);
+ const eyeMid={x:(left.x+right.x)/2,y:(left.y+right.y)/2};
+ if(!neutralPose){
+  neutralPose={cx:eyeMid.x,cy:eyeMid.y,width:b.w,angle};
  }
+ // Move the complete original photograph as one intact puppet. This avoids
+ // stretching individual eye/mouth triangles over the original face (double-face artefact).
+ const dx=clamp((eyeMid.x-neutralPose.cx)*canvas.width*.72,-canvas.width*.20,canvas.width*.20);
+ const dy=clamp((eyeMid.y-neutralPose.cy)*canvas.height*.72,-canvas.height*.20,canvas.height*.20);
+ const scale=clamp(b.w/neutralPose.width,.88,1.14);
+ const rotation=clamp(angle-neutralPose.angle,-.24,.24);
+ ctx.save();
+ ctx.translate(canvas.width/2+dx,canvas.height/2+dy);
+ ctx.rotate(rotation);
+ ctx.scale(scale,scale);
+ ctx.drawImage(baseCanvas,-canvas.width/2,-canvas.height/2,canvas.width,canvas.height);
+ ctx.restore();
 }
 async function preparePhoto(file){
  if(!file||!file.type.startsWith("image/"))return;
  if(file.size>25*1024*1024){say("Escolhe uma fotografia com menos de 25 MB.");return;}
- halt();if(photoURL)URL.revokeObjectURL(photoURL);photoURL=URL.createObjectURL(file);
+ halt();neutralPose=null;if(photoURL)URL.revokeObjectURL(photoURL);photoURL=URL.createObjectURL(file);
  say("A carregar a fotografia e a localizar o rosto…");
  const img=new Image();
  img.onload=async()=>{
